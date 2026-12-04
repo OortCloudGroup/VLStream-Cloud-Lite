@@ -38,6 +38,8 @@ public class VlStreamDevice extends BaseEntity {
     private String categoryType;
     private Long categoryId;
     private Boolean unclassified;
+    private Long claimedBy;
+    private Boolean claimedByMe;
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -88,6 +90,11 @@ public class VlStreamDevice extends BaseEntity {
     public void setTelemetryJson(String telemetryJson) { this.telemetryJson = telemetryJson; }
     public String getServiceStatusJson() { return serviceStatusJson; }
     public void setServiceStatusJson(String serviceStatusJson) { this.serviceStatusJson = serviceStatusJson; }
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public Long getClaimedBy() { return claimedBy; }
+    public void setClaimedBy(Long claimedBy) { this.claimedBy = claimedBy; }
+    public Boolean getClaimedByMe() { return claimedByMe; }
+    public void setClaimedByMe(Boolean claimedByMe) { this.claimedByMe = claimedByMe; }
     public String getVisibility() { return visibility; }
     public void setVisibility(String visibility) { this.visibility = visibility; }
     public String getKeyword() { return keyword; }

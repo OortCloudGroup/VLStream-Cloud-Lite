@@ -23,6 +23,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
+import com.ruoyi.common.utils.SecurityUtils;
 import java.util.Date;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -66,10 +67,15 @@ public class VlStreamDeviceController extends BaseController {
 
     @PreAuthorize("@ss.hasPermi('vlstream:device:list')")
     @GetMapping("/list")
-    public TableDataInfo list(VlStreamDevice query) {
+    public TableDataInfo list(VlStreamDevice query, @RequestParam(required = false) Boolean mine) {
         tenantService.scopeQuery(query);
+        // 认领人与会话用户用同一套 WVP 身份（联邦用户为稳定的合成 ID）比较，不向客户端暴露该 ID。
+        Long me = SecurityUtils.getUserId();
+        query.setClaimedBy(Boolean.TRUE.equals(mine) ? me : null);
         startPage();
-        return getDataTable(deviceMapper.selectList(query));
+        List<VlStreamDevice> rows = deviceMapper.selectList(query);
+        for (VlStreamDevice row : rows) row.setClaimedByMe(me != null && me.equals(row.getClaimedBy()));
+        return getDataTable(rows);
     }
 
     @PreAuthorize("@ss.hasPermi('vlstream:device:list')")
