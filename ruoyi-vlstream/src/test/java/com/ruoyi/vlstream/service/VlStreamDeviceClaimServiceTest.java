@@ -4,6 +4,9 @@ import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.vlstream.domain.VlStreamDevice;
 import com.ruoyi.vlstream.mapper.VlStreamDeviceMapper;
 import org.junit.Test;
+import com.ruoyi.common.core.domain.model.LoginUser;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -35,6 +38,29 @@ public class VlStreamDeviceClaimServiceTest {
         assertEquals(Integer.valueOf(409), assertThrows(ServiceException.class, () -> service.claim("CAM-1", PROOF)).getCode());
         prepare("another", false);
         assertEquals(Integer.valueOf(409), assertThrows(ServiceException.class, () -> service.claim("CAM-1", PROOF)).getCode());
+    }
+
+    @Test public void firstRegistrationUsesSignedInTenant() {
+        verifyFirstClaim("member");
+        verify(jdbc).update(startsWith("insert into wvp_vlstream_device"), eq("CAM-1"), eq("member"));
+    }
+
+    @Test public void unclaimedDefaultDeviceMovesToSignedInTenant() {
+        verifyFirstClaim("default");
+        verify(jdbc).update(startsWith("update wvp_vlstream_camera_rtc_ticket"), eq(7L));
+    }
+
+    private void verifyFirstClaim(String owner) {
+        prepare(owner, false);
+        LoginUser user = mock(LoginUser.class);
+        when(user.getUserId()).thenReturn(12L);
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(user, null));
+        try {
+            assertEquals("7", service.claim("CAM-1", PROOF));
+            verify(jdbc).update(startsWith("update wvp_vlstream_device set tenant_id"), eq("member"), eq(12L), eq(7L));
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
     }
 
     private void prepare(String owner, boolean consumed) {
