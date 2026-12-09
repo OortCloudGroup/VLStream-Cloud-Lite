@@ -50,6 +50,24 @@ public class VlStreamDeviceClaimServiceTest {
         verify(jdbc).update(startsWith("update wvp_vlstream_camera_rtc_ticket"), eq(7L));
     }
 
+    @Test public void unclaimRequiresMatchingRowOwnerAndTenant() {
+        LoginUser user = mock(LoginUser.class);
+        when(user.getUserId()).thenReturn(12L);
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(user, null));
+        when(tenants.currentTenantId()).thenReturn("member");
+        when(tenants.defaultTenant()).thenReturn("default");
+        try {
+            when(jdbc.update(eq("update wvp_vlstream_device set tenant_id=?,claimed_by=null,claimed_at=null,update_time=now() " +
+                    "where id=? and claimed_by=? and (tenant_id=? or (tenant_id is null and ?=?))"),
+                    eq("default"), eq(7L), eq(12L), eq("member"), eq("member"), eq("default"))).thenReturn(1, 0);
+            service.unclaim(7L);
+            assertEquals(Integer.valueOf(403), assertThrows(ServiceException.class, () -> service.unclaim(7L)).getCode());
+            verify(jdbc, times(1)).update(startsWith("update wvp_vlstream_access_grant"), eq(7L));
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
     private void verifyFirstClaim(String owner) {
         prepare(owner, false);
         LoginUser user = mock(LoginUser.class);

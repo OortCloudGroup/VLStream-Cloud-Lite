@@ -65,7 +65,7 @@ VLS 后端、隧道网关；正式板端显式租户上报与跨租户浏览器�
 
 ## App 出厂认领码
 
-受信签发机与 WVP 配置同一独立随机密钥 `VLSTREAM_DEVICE_CLAIM_SECRET`（至少 32 字节）。在签发机运行
+内部统一制码时，在可信构建机的 `ruoyi-vlstream/src/main/resources/vlstream-factory.properties` 中配置 `vlstream.factory.claim-secret`。该文件不进入 Git；内部 WVP 包和仓库内的制码工具默认使用这一份配置。包含该文件的包仅用于内部环境，公开发行从干净检出构建。也可在受信签发机与 WVP 显式配置同一独立随机密钥 `VLSTREAM_DEVICE_CLAIM_SECRET`（至少 32 字节）。在签发机运行
 `node tools/create-device-claim.mjs DEVICE_ID OUTPUT_JSON`，将输出文件的完整 JSON 制成机身二维码。
 `type` 固定为 `vlstream-claim-v1`，`deviceId` 必须与设备 MQTT 上报的 ID 完全一致，
 `claimProof` 为该 ID 的专属签名。出厂时无需知道购买方的租户、设备名称、IP 或在线状态。
@@ -76,4 +76,5 @@ VLS 后端、隧道网关；正式板端显式租户上报与跨租户浏览器�
 WVP 根据会话选择租户。同一设备首次认领以数据库事务和唯一设备行为准，即使认领租户就是默认租户也会记录已认领。
 同租户重扫可安全重试，其他租户再次认领返回冲突。未上报设备先以离线状态入册。
 已在默认租户的设备首次跨租户认领将恢复私有，清除旧分类关联、撤销共享和后台取流授权，并关闭现有共享预览。
+认领人在 App 中解绑时，WVP 在同一事务内解除用户及租户绑定，退回默认租户待认领，并执行上述共享和分类清理。其他租户随后可凭原出厂码认领。
 已有非默认归属受保护。

@@ -7,6 +7,7 @@ import com.ruoyi.vlstream.mapper.VlStreamDeviceMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.context.annotation.PropertySource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,6 +19,7 @@ import java.security.MessageDigest;
 import java.util.Base64;
 
 @Service
+@PropertySource(value = "classpath:vlstream-factory.properties", ignoreResourceNotFound = true)
 public class VlStreamDeviceClaimService {
     private final JdbcTemplate jdbc;
     private final VlStreamDeviceTenantService tenants;
@@ -28,7 +30,7 @@ public class VlStreamDeviceClaimService {
 
     public VlStreamDeviceClaimService(JdbcTemplate jdbc, VlStreamDeviceTenantService tenants,
             VlStreamDeviceMapper devices, VlStreamDeviceAccessRefService refs, ApplicationEventPublisher events,
-            @Value("${vlstream.device.claim-secret:${VLSTREAM_DEVICE_CLAIM_SECRET:}}") String signingKey) {
+            @Value("${vlstream.device.claim-secret:${VLSTREAM_DEVICE_CLAIM_SECRET:${vlstream.factory.claim-secret:}}}") String signingKey) {
         this.jdbc = jdbc;
         this.tenants = tenants;
         this.devices = devices;
@@ -61,6 +63,17 @@ public class VlStreamDeviceClaimService {
                 tenant, SecurityUtils.getUserId(), id);
         refs.ensureRef(id);
         return id.toString();
+    }
+
+    @Transactional
+    public void unclaim(Long rowId) {
+        String tenant = tenants.currentTenantId();
+        String defaultTenant = tenants.defaultTenant();
+        int changed = jdbc.update("update wvp_vlstream_device set tenant_id=?,claimed_by=null,claimed_at=null,update_time=now() " +
+                "where id=? and claimed_by=? and (tenant_id=? or (tenant_id is null and ?=?))",
+                defaultTenant, rowId, SecurityUtils.getUserId(), tenant, tenant, defaultTenant);
+        if (changed != 1) throw new ServiceException("只能解绑当前租户中本人认领的设备", 403);
+        clearPreviousSharing(rowId);
     }
 
     private void clearPreviousSharing(Long id) {

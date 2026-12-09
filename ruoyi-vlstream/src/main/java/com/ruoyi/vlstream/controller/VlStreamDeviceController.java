@@ -66,6 +66,13 @@ public class VlStreamDeviceController extends BaseController {
     }
 
     @PreAuthorize("@ss.hasPermi('vlstream:device:list')")
+    @PostMapping("/{deviceRowId}/unclaim")
+    public AjaxResult unclaim(@PathVariable Long deviceRowId) {
+        claimService.unclaim(deviceRowId);
+        return success();
+    }
+
+    @PreAuthorize("@ss.hasPermi('vlstream:device:list')")
     @GetMapping("/list")
     public TableDataInfo list(VlStreamDevice query, @RequestParam(required = false) Boolean mine) {
         tenantService.scopeQuery(query);
