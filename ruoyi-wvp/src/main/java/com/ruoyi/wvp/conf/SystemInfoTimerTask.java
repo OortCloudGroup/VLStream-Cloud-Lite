@@ -4,6 +4,7 @@ import com.ruoyi.wvp.storager.IRedisCatchStorage;
 import com.ruoyi.wvp.utils.SystemInfoUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -17,11 +18,17 @@ import java.util.Map;
 @Component
 public class SystemInfoTimerTask {
 
+    @Value("${wvp.system-info.enabled:true}")
+    private boolean enabled = true;
+
     @Autowired
     private IRedisCatchStorage redisCatchStorage;
 
-    @Scheduled(fixedRate = 2000)   //每1秒执行一次
+    @Scheduled(fixedDelayString = "${wvp.system-info.interval-ms:10000}")
     public void execute(){
+        if (!enabled) {
+            return;
+        }
         try {
             double cpuInfo = SystemInfoUtils.getCpuInfo();
             redisCatchStorage.addCpuInfo(cpuInfo);

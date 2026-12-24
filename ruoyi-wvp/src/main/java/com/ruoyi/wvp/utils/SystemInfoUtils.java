@@ -23,28 +23,53 @@ import java.util.concurrent.TimeUnit;
 @Slf4j
 public class SystemInfoUtils {
 
+    private static final SystemInfo SYSTEM_INFO = new SystemInfo();
+    private static final HardwareAbstractionLayer HARDWARE = SYSTEM_INFO.getHardware();
+    private static final long NETWORK_IF_CACHE_TTL_NANOS = TimeUnit.MINUTES.toNanos(5);
+
+    private static long[] lastCpuTicks;
+    private static NetworkIF cachedNetworkIf;
+    private static long cachedNetworkIfAtNanos;
+    private static long lastNetRecv;
+    private static long lastNetSent;
+    private static long lastNetSampleNanos;
+
+    private static NetworkIF getCachedNetworkIf(long nowNanos) {
+        boolean expired = cachedNetworkIf == null
+                || (nowNanos - cachedNetworkIfAtNanos) >= NETWORK_IF_CACHE_TTL_NANOS;
+        if (!expired) {
+            if (cachedNetworkIf.updateAttributes()) {
+                return cachedNetworkIf;
+            }
+        }
+        List<NetworkIF> networkIFs = HARDWARE.getNetworkIFs();
+        if (networkIFs == null || networkIFs.isEmpty()) {
+            cachedNetworkIf = null;
+            cachedNetworkIfAtNanos = 0L;
+            lastNetSampleNanos = 0L;
+            return null;
+        }
+        cachedNetworkIf = networkIFs.get(networkIFs.size() - 1);
+        cachedNetworkIfAtNanos = nowNanos;
+        cachedNetworkIf.updateAttributes();
+        return cachedNetworkIf;
+    }
+
     /**
      * 获取cpu信息
      * @return
      * @throws InterruptedException
      */
-    public static double getCpuInfo() throws InterruptedException {
-        SystemInfo systemInfo = new SystemInfo();
-        CentralProcessor processor = systemInfo.getHardware().getProcessor();
-        long[] prevTicks = processor.getSystemCpuLoadTicks();
-        // 睡眠1s
-        TimeUnit.SECONDS.sleep(1);
+    public static synchronized double getCpuInfo() throws InterruptedException {
+        CentralProcessor processor = HARDWARE.getProcessor();
         long[] ticks = processor.getSystemCpuLoadTicks();
-        long nice = ticks[CentralProcessor.TickType.NICE.getIndex()] - prevTicks[CentralProcessor.TickType.NICE.getIndex()];
-        long irq = ticks[CentralProcessor.TickType.IRQ.getIndex()] - prevTicks[CentralProcessor.TickType.IRQ.getIndex()];
-        long softirq = ticks[CentralProcessor.TickType.SOFTIRQ.getIndex()] - prevTicks[CentralProcessor.TickType.SOFTIRQ.getIndex()];
-        long steal = ticks[CentralProcessor.TickType.STEAL.getIndex()] - prevTicks[CentralProcessor.TickType.STEAL.getIndex()];
-        long cSys = ticks[CentralProcessor.TickType.SYSTEM.getIndex()] - prevTicks[CentralProcessor.TickType.SYSTEM.getIndex()];
-        long user = ticks[CentralProcessor.TickType.USER.getIndex()] - prevTicks[CentralProcessor.TickType.USER.getIndex()];
-        long iowait = ticks[CentralProcessor.TickType.IOWAIT.getIndex()] - prevTicks[CentralProcessor.TickType.IOWAIT.getIndex()];
-        long idle = ticks[CentralProcessor.TickType.IDLE.getIndex()] - prevTicks[CentralProcessor.TickType.IDLE.getIndex()];
-        long totalCpu = user + nice + cSys + idle + iowait + irq + softirq + steal;
-        return 1.0-(idle * 1.0 / totalCpu);
+        if (lastCpuTicks == null) {
+            lastCpuTicks = ticks;
+            return 0.0;
+        }
+        double load = processor.getSystemCpuLoadBetweenTicks(lastCpuTicks);
+        lastCpuTicks = ticks;
+        return Double.isNaN(load) || load < 0 ? 0.0 : load;
     }
 
     /**
@@ -52,8 +77,7 @@ public class SystemInfoUtils {
      * @return
      */
     public static double getMemInfo(){
-        SystemInfo systemInfo = new SystemInfo();
-        GlobalMemory memory = systemInfo.getHardware().getMemory();
+        GlobalMemory memory = HARDWARE.getMemory();
         //总内存
         long totalByte = memory.getTotal();
         //剩余
@@ -65,25 +89,32 @@ public class SystemInfoUtils {
      * 获取网络上传和下载
      * @return
      */
-    public static Map<String,Double> getNetworkInterfaces() {
-        SystemInfo si = new SystemInfo();
-        HardwareAbstractionLayer hal = si.getHardware();
-        List<NetworkIF> beforeRecvNetworkIFs = hal.getNetworkIFs();
-        NetworkIF beforeBet= beforeRecvNetworkIFs.get(beforeRecvNetworkIFs.size() - 1);
-        long beforeRecv = beforeBet.getBytesRecv();
-        long beforeSend = beforeBet.getBytesSent();
-        try {
-            Thread.sleep(1000);
-        } catch (InterruptedException e) {
-            log.error("[线程休眠失败] : {}", e.getMessage());
-        }
-        List<NetworkIF> afterNetworkIFs = hal.getNetworkIFs();
-        NetworkIF afterNet = afterNetworkIFs.get(afterNetworkIFs.size() - 1);
-
+    public static synchronized Map<String,Double> getNetworkInterfaces() {
         HashMap<String, Double> map = new HashMap<>();
+        long nowNanos = System.nanoTime();
+        NetworkIF networkIF = getCachedNetworkIf(nowNanos);
+        if (networkIF == null) {
+            map.put("in", 0.0);
+            map.put("out", 0.0);
+            return map;
+        }
+        long curRecv = networkIF.getBytesRecv();
+        long curSent = networkIF.getBytesSent();
+        if (lastNetSampleNanos == 0L) {
+            lastNetRecv = curRecv;
+            lastNetSent = curSent;
+            lastNetSampleNanos = nowNanos;
+            map.put("in", 0.0);
+            map.put("out", 0.0);
+            return map;
+        }
+        double elapsedSec = Math.max((nowNanos - lastNetSampleNanos) / 1_000_000_000.0, 1e-3);
         // 速度单位: Mbps
-        map.put("in",formatUnits(afterNet.getBytesRecv()-beforeRecv, 1048576L));
-        map.put("out",formatUnits(afterNet.getBytesSent()-beforeSend, 1048576L));
+        map.put("in", formatUnits(Math.max(0L, curRecv - lastNetRecv), 1048576L) / elapsedSec);
+        map.put("out", formatUnits(Math.max(0L, curSent - lastNetSent), 1048576L) / elapsedSec);
+        lastNetRecv = curRecv;
+        lastNetSent = curSent;
+        lastNetSampleNanos = nowNanos;
         return map;
     }
 
@@ -91,12 +122,11 @@ public class SystemInfoUtils {
      * 获取带宽总值
      * @return
      */
-    public static long getNetworkTotal() {
-        SystemInfo si = new SystemInfo();
-        HardwareAbstractionLayer hal = si.getHardware();
-        List<NetworkIF> recvNetworkIFs = hal.getNetworkIFs();
-        NetworkIF networkIF= recvNetworkIFs.get(recvNetworkIFs.size() - 1);
-
+    public static synchronized long getNetworkTotal() {
+        NetworkIF networkIF = getCachedNetworkIf(System.nanoTime());
+        if (networkIF == null) {
+            return 0L;
+        }
         return networkIF.getSpeed()/1048576L/8L;
     }
 
@@ -109,8 +139,7 @@ public class SystemInfoUtils {
      * @return
      */
     public static int getProcessesCount(){
-        SystemInfo si = new SystemInfo();
-        OperatingSystem os = si.getOperatingSystem();
+        OperatingSystem os = SYSTEM_INFO.getOperatingSystem();
 
         int processCount = os.getProcessCount();
         return processCount;
