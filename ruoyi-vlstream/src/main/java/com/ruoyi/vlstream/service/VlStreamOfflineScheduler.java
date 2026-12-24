@@ -26,6 +26,8 @@ public class VlStreamOfflineScheduler {
 
     @Scheduled(initialDelay = 300000L, fixedDelay = 3600000L)
     public void cleanMessages() {
-        messageMapper.deleteBefore(new Date(System.currentTimeMillis() - properties.getMessageRetentionHours() * 3600000L));
+        Date deadline = new Date(System.currentTimeMillis() - properties.getMessageRetentionHours() * 3600000L);
+        messageMapper.deleteBefore(deadline);
+        messageMapper.deleteModelReceiptsBefore(deadline);
     }
 }

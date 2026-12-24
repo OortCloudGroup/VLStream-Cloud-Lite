@@ -116,7 +116,7 @@ public class VlStreamDeviceStateService {
         if (online) device.setLastHeartbeatTime(receivedAt);
         // Offline wills may contain old snapshots prepared when MQTT connected.
         if (online && payload.containsKey("capabilities")) device.setCapabilitiesJson(json(payload.get("capabilities")));
-        if (online && payload.containsKey("models")) device.setModelsJson(json(payload.get("models")));
+        if (online && device.getModelReportRevision() == null && payload.containsKey("models")) device.setModelsJson(json(payload.get("models")));
         if (online && payload.containsKey("location")) {
             JSONObject location = payload.getJSONObject("location");
             device.setLongitude(location == null ? null : location.getBigDecimal("longitude").setScale(8, RoundingMode.HALF_UP));

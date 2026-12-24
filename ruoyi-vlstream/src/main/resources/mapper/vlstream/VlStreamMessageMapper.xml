@@ -3,4 +3,23 @@
 <mapper namespace="com.ruoyi.vlstream.mapper.VlStreamMessageMapper">
     <insert id="insertIgnore">insert ignore into wvp_vlstream_message(device_id,message_id,reported_at,received_at) values(#{deviceId},#{messageId},#{reportedAt},#{receivedAt})</insert>
     <delete id="deleteBefore">delete from wvp_vlstream_message where received_at &lt; #{deadline}</delete>
+    <delete id="deleteModelReceiptsBefore">delete from wvp_vlstream_model_receipt where received_at &lt; #{deadline}</delete>
+    <select id="modelReceipt" resultType="map">
+        select payload_hash as fingerprint, reply_json as receipt from wvp_vlstream_model_receipt
+        where device_row_id=#{rowId} and message_id=#{messageId} for update
+    </select>
+    <insert id="saveModelReceipt">
+        insert into wvp_vlstream_model_receipt(device_row_id,message_id,payload_hash,reply_json,received_at)
+        values(#{rowId},#{messageId},#{hash},#{reply},now())
+    </insert>
+    <insert id="saveInventory">
+        insert into wvp_vlstream_model_inventory(device_row_id,revision,inventory_json,received_at)
+        values(#{rowId},#{revision},#{models},now())
+        on duplicate key update revision=#{revision},inventory_json=#{models},received_at=now()
+    </insert>
+    <insert id="saveSmartRules">
+        insert into wvp_vlstream_smart_rules(device_row_id,snapshot_json,received_at)
+        values(#{rowId},#{snapshot},now())
+        on duplicate key update snapshot_json=#{snapshot},received_at=now()
+    </insert>
 </mapper>

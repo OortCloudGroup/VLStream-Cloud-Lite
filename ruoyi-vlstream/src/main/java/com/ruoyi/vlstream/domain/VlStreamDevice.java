@@ -29,6 +29,14 @@ public class VlStreamDevice extends BaseEntity {
     private Date lastOnlineTime;
     private String capabilitiesJson;
     private String modelsJson;
+    private String modelReportRevision;
+    private String smartRulesJson;
+    private Boolean smartRulesCurrent;
+
+    public String getSmartRulesJson() { return smartRulesJson; }
+    public void setSmartRulesJson(String value) { smartRulesJson = value; }
+    public Boolean getSmartRulesCurrent() { return smartRulesCurrent; }
+    public void setSmartRulesCurrent(Boolean value) { smartRulesCurrent = value; }
     private BigDecimal longitude;
     private BigDecimal latitude;
     private String telemetryJson;
@@ -79,6 +87,8 @@ public class VlStreamDevice extends BaseEntity {
     public void setLastOnlineTime(Date lastOnlineTime) { this.lastOnlineTime = lastOnlineTime; }
     public String getCapabilitiesJson() { return capabilitiesJson; }
     public void setCapabilitiesJson(String capabilitiesJson) { this.capabilitiesJson = capabilitiesJson; }
+    public String getModelReportRevision() { return modelReportRevision; }
+    public void setModelReportRevision(String revision) { this.modelReportRevision = revision; }
     public String getModelsJson() { return modelsJson; }
     public BigDecimal getLongitude() { return longitude; }
     public void setLongitude(BigDecimal longitude) { this.longitude = longitude; }

@@ -14,6 +14,9 @@
         <result property="serviceStatusJson" column="service_status_json"/><result property="createTime" column="create_time"/>
         <result property="lastOnlineTime" column="last_online_time"/>
         <result property="capabilitiesJson" column="capabilities_json"/>
+        <result property="smartRulesJson" column="smart_rules_json"/>
+        <result property="smartRulesCurrent" column="smart_rules_current"/>
+        <result property="modelReportRevision" column="model_report_revision"/>
         <result property="modelsJson" column="models_json"/>
         <result property="longitude" column="longitude"/>
         <result property="latitude" column="latitude"/>
@@ -21,15 +24,19 @@
         <result property="visibility" column="visibility"/>
         <result property="claimedBy" column="claimed_by"/>
     </resultMap>
+    <sql id="inventory">left join wvp_vlstream_model_inventory mi on mi.device_row_id=wvp_vlstream_device.id
+        left join wvp_vlstream_smart_rules sr on sr.device_row_id=wvp_vlstream_device.id</sql>
     <sql id="columns">id,tenant_id,device_id,device_name,device_serial,device_model,firmware_version,face_version,ip_addr,mac,online,visibility,
-        online_reason,heartbeat_index,last_message_id,last_reported_at,last_heartbeat_time,last_online_time,capabilities_json,models_json,longitude,latitude,telemetry_json,
+        online_reason,heartbeat_index,last_message_id,last_reported_at,last_heartbeat_time,last_online_time,capabilities_json,COALESCE(mi.inventory_json,models_json) AS models_json,mi.revision AS model_report_revision,
+        sr.snapshot_json AS smart_rules_json,
+        (online=1 and sr.received_at >= last_online_time) AS smart_rules_current,longitude,latitude,telemetry_json,
         service_status_json,create_time,update_time,claimed_by</sql>
-    <select id="selectById" resultMap="DeviceResult">select <include refid="columns"/> from wvp_vlstream_device where id=#{id}</select>
-    <select id="selectByIdForUpdate" resultMap="DeviceResult">select <include refid="columns"/> from wvp_vlstream_device where id=#{id} for update</select>
-    <select id="selectByDeviceId" resultMap="DeviceResult">select <include refid="columns"/> from wvp_vlstream_device where device_id=#{deviceId}</select>
-    <select id="selectByDeviceIdForUpdate" resultMap="DeviceResult">select <include refid="columns"/> from wvp_vlstream_device where device_id=#{deviceId} for update</select>
+    <select id="selectById" resultMap="DeviceResult">select <include refid="columns"/> from wvp_vlstream_device <include refid="inventory"/> where id=#{id}</select>
+    <select id="selectByIdForUpdate" resultMap="DeviceResult">select <include refid="columns"/> from wvp_vlstream_device <include refid="inventory"/> where id=#{id} for update</select>
+    <select id="selectByDeviceId" resultMap="DeviceResult">select <include refid="columns"/> from wvp_vlstream_device <include refid="inventory"/> where device_id=#{deviceId}</select>
+    <select id="selectByDeviceIdForUpdate" resultMap="DeviceResult">select <include refid="columns"/> from wvp_vlstream_device <include refid="inventory"/> where device_id=#{deviceId} for update</select>
     <select id="selectList" resultMap="DeviceResult">
-        select <include refid="columns"/> from wvp_vlstream_device
+        select <include refid="columns"/> from wvp_vlstream_device <include refid="inventory"/>
         <where>
             (tenant_id=#{tenantId} OR (tenant_id IS NULL AND #{tenantId}=#{legacyTenantId}))
             <if test="online != null">AND online=#{online}</if>

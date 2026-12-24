@@ -3,6 +3,7 @@ package com.ruoyi.vlstream.mqtt;
 import com.alibaba.fastjson2.JSONObject;
 import com.ruoyi.vlstream.config.VlStreamMqttProperties;
 import com.ruoyi.vlstream.service.VlStreamDeviceStateService;
+import com.ruoyi.vlstream.service.VlStreamModelReportService;
 import com.ruoyi.vlstream.service.VlStreamFirmwareReplyHandler;
 import org.junit.Test;
 
@@ -20,7 +21,7 @@ public class VlStreamMqttBusTest {
     @Test
     public void scheduledMaintenanceIsTheOnlyReconnectOwner() {
         VlStreamMqttBus bus = new VlStreamMqttBus(new VlStreamMqttProperties(),
-                mock(VlStreamDeviceStateService.class), mock(VlStreamFirmwareReplyHandler.class));
+                mock(VlStreamDeviceStateService.class), mock(VlStreamFirmwareReplyHandler.class), mock(VlStreamModelReportService.class));
 
         assertFalse(bus.connectOptions().isAutomaticReconnect());
     }
@@ -30,7 +31,7 @@ public class VlStreamMqttBusTest {
         VlStreamMqttProperties properties = new VlStreamMqttProperties();
         properties.setEnabled(false);
         VlStreamMqttBus bus = new VlStreamMqttBus(properties,
-                mock(VlStreamDeviceStateService.class), mock(VlStreamFirmwareReplyHandler.class));
+                mock(VlStreamDeviceStateService.class), mock(VlStreamFirmwareReplyHandler.class), mock(VlStreamModelReportService.class));
 
         bus.ensureConnected();
 
@@ -43,7 +44,7 @@ public class VlStreamMqttBusTest {
     public void handlesFirmwareReplyInWvp() {
         VlStreamDeviceStateService stateService = mock(VlStreamDeviceStateService.class);
         VlStreamFirmwareReplyHandler firmwareHandler = mock(VlStreamFirmwareReplyHandler.class);
-        VlStreamMqttBus bus = new VlStreamMqttBus(new VlStreamMqttProperties(), stateService, firmwareHandler);
+        VlStreamMqttBus bus = new VlStreamMqttBus(new VlStreamMqttProperties(), stateService, firmwareHandler, mock(VlStreamModelReportService.class));
         JSONObject message = message("firmwareDeploy");
 
         assertNull(bus.dispatchBusinessMessage(message));
@@ -55,13 +56,29 @@ public class VlStreamMqttBusTest {
     public void continuesHandlingDeviceState() {
         VlStreamDeviceStateService stateService = mock(VlStreamDeviceStateService.class);
         VlStreamFirmwareReplyHandler firmwareHandler = mock(VlStreamFirmwareReplyHandler.class);
-        VlStreamMqttBus bus = new VlStreamMqttBus(new VlStreamMqttProperties(), stateService, firmwareHandler);
+        VlStreamMqttBus bus = new VlStreamMqttBus(new VlStreamMqttProperties(), stateService, firmwareHandler, mock(VlStreamModelReportService.class));
         JSONObject message = message("state");
         JSONObject reply = new JSONObject();
         when(stateService.handle(message)).thenReturn(reply);
 
         assertSame(reply, bus.dispatchBusinessMessage(message));
         verify(stateService).handle(message);
+    }
+
+    @Test
+    public void routesInventoryReportsWithoutConsumingModelQueryReplies() {
+        VlStreamModelReportService reports = mock(VlStreamModelReportService.class);
+        VlStreamMqttBus bus = new VlStreamMqttBus(new VlStreamMqttProperties(),
+                mock(VlStreamDeviceStateService.class), mock(VlStreamFirmwareReplyHandler.class), reports);
+        JSONObject report = message("modelReport");
+        report.put("mainBizType", "aiBiz");
+        when(reports.handle(report)).thenReturn(report);
+        assertSame(report, bus.dispatchBusinessMessage(report));
+        JSONObject query = message("modelQuery");
+        query.put("mainBizType", "aiBiz");
+        assertNull(bus.dispatchBusinessMessage(query));
+        verify(reports).handle(report);
+        org.mockito.Mockito.verifyNoMoreInteractions(reports);
     }
 
     private JSONObject message(String subBizType) {

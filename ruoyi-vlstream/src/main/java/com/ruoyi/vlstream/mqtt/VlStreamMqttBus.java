@@ -4,6 +4,7 @@ import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONObject;
 import com.ruoyi.vlstream.config.VlStreamMqttProperties;
 import com.ruoyi.vlstream.service.VlStreamDeviceStateService;
+import com.ruoyi.vlstream.service.VlStreamModelReportService;
 import com.ruoyi.vlstream.service.VlStreamFirmwareReplyHandler;
 import com.ruoyi.common.exception.ServiceException;
 import org.apache.commons.lang3.StringUtils;
@@ -24,14 +25,16 @@ public class VlStreamMqttBus {
     private static final Logger log = LoggerFactory.getLogger(VlStreamMqttBus.class);
     private final VlStreamMqttProperties properties;
     private final VlStreamDeviceStateService stateService;
+    private final VlStreamModelReportService reports;
     private final VlStreamFirmwareReplyHandler firmwareReplyHandler;
     private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> new Thread(r, "wvp-vlstream-mqtt"));
     private volatile MqttClient client;
 
     public VlStreamMqttBus(VlStreamMqttProperties properties, VlStreamDeviceStateService stateService,
-                           VlStreamFirmwareReplyHandler firmwareReplyHandler) {
+                           VlStreamFirmwareReplyHandler firmwareReplyHandler, VlStreamModelReportService reports) {
         this.properties = properties;
         this.stateService = stateService;
+        this.reports = reports;
         this.firmwareReplyHandler = firmwareReplyHandler;
     }
 
@@ -75,11 +78,16 @@ public class VlStreamMqttBus {
         JSONObject source;
         try { source = JSON.parseObject(raw); }
         catch (Exception ex) { log.warn("Ignoring invalid VLStream MQTT JSON"); return; }
-        if (!VlStreamProtocol.VERSION.equals(source.getString("protocolVersion"))
+        if (source == null || !VlStreamProtocol.VERSION.equals(source.getString("protocolVersion"))
                 || !VlStreamProtocol.DEVICE_TO_PLATFORM.equals(source.getString("msgDir"))) return;
         String deviceId = source.getString("deviceId");
         if (StringUtils.isBlank(deviceId) || !VlStreamProtocol.topic(deviceId).equals(topic)) {
             publishReply(topic, VlStreamProtocol.reply(source, 400, "Topic与deviceId不一致"));
+            return;
+        }
+        if (isModelReport(source) && raw.getBytes(StandardCharsets.UTF_8).length > 128 * 1024) {
+            log.warn("Rejected oversized modelReport for device {}", deviceId);
+            publishReply(topic, VlStreamProtocol.reply(source, 400, "模型清单超过 128 KiB"));
             return;
         }
         JSONObject reply;
@@ -93,7 +101,12 @@ public class VlStreamMqttBus {
         publishReply(topic, reply);
     }
 
+    private static boolean isModelReport(JSONObject source) {
+        return "aiBiz".equals(source.get("mainBizType")) && "modelReport".equals(source.get("subBizType"));
+    }
+
     JSONObject dispatchBusinessMessage(JSONObject source) {
+        if (isModelReport(source)) return reports.handle(source);
         if (VlStreamProtocol.isDeviceState(source)) {
             return stateService.handle(source);
         }
